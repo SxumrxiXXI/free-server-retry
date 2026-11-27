@@ -60,13 +60,16 @@ def main():
             print('stopped on an unexpected answer (%s)' % problem.status)
             return
         print('CREATED (%d processors, %d GB)' % (ocpus, memory))
-        return
+        return True
     print('no room yet (%d/%d: %s)' % (ocpus, memory, ', '.join(answers)))
 
 
 if __name__ == '__main__':
+    created = False
     try:
-        main()
+        created = main() is True
     except Exception as problem:      # never print the provider's text: it can name the account
         print('could not ask this time (%s)' % type(problem).__name__)
-    sys.exit(0)
+    # The one run that creates the server ends as "failed" on purpose: a failed scheduled run is what GitHub sends
+    # an email about, so the owner hears the good news. Every other run ends as a success.
+    sys.exit(1 if created else 0)

@@ -19,7 +19,8 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -q -r requirements.txt
-      - run: python ask.py 2> /dev/null
+      - name: ask (a red run means the server was CREATED; it is marked failed so GitHub emails the owner)
+        run: python ask.py 2> /dev/null
         env:
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
