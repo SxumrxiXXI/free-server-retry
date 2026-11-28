@@ -1,7 +1,8 @@
 """Ask a cloud account for one always-free server until there is room.
 
-Runs on a schedule. Everything about the account comes from repository secrets; this script prints nothing that
-identifies it: no names, no ids, no addresses, no error text from the provider.
+One run asks every ten minutes for about five and a half hours, then the workflow starts its own next run, so the
+asking goes on day and night without depending on the scheduler. Everything about the account comes from repository
+secrets; this script prints nothing that identifies it: no names, no ids, no addresses, no error text from the provider.
 """
 import os
 import sys
@@ -27,7 +28,7 @@ def main():
     for instance in compute.list_instances(compartment, display_name=name).data:
         if instance.lifecycle_state not in ('TERMINATED', 'TERMINATING'):
             print('the server exists; nothing to ask')
-            return
+            return 'exists'
     vcns = [v for v in net.list_vcns(compartment, display_name=network).data if v.lifecycle_state == 'AVAILABLE']
     subnets = [s for s in net.list_subnets(compartment, vcn_id=vcns[0].id).data if s.lifecycle_state == 'AVAILABLE'] if vcns else []
     if not subnets:
@@ -64,12 +65,36 @@ def main():
     print('no room yet (%d/%d: %s)' % (ocpus, memory, ', '.join(answers)))
 
 
-if __name__ == '__main__':
-    created = False
+def once():
     try:
-        created = main() is True
+        return main()
     except Exception as problem:      # never print the provider's text: it can name the account
         print('could not ask this time (%s)' % type(problem).__name__)
-    # The one run that creates the server ends as "failed" on purpose: a failed scheduled run is what GitHub sends
-    # an email about, so the owner hears the good news. Every other run ends as a success.
-    sys.exit(1 if created else 0)
+
+
+def note(again):
+    path = os.environ.get('GITHUB_OUTPUT')
+    if path:
+        with open(path, 'a') as handle:
+            handle.write('again=%s\n' % ('true' if again else 'false'))
+
+
+if __name__ == '__main__':
+    end = time.time() + 60 * int(os.environ.get('LOOP_MINUTES', '0') or 0)
+    while True:
+        result = once()
+        sys.stdout.flush()
+        if result is True:
+            # The one run that creates the server ends as "failed" on purpose: a failed run is what GitHub sends an
+            # email about, so the owner hears the good news. Every other run ends as a success.
+            note(False)
+            sys.exit(1)
+        if result == 'exists':
+            note(False)
+            sys.exit(0)
+        # Next ask at minute 3, 13, 23, ...: five minutes away from the owner's own computer, which asks at 8, 18, ...
+        wait = (180 - time.time() % 600) % 600 or 600
+        if time.time() + wait > end:
+            note(True)
+            sys.exit(0)
+        time.sleep(wait)

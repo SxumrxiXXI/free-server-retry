@@ -1,17 +1,18 @@
 name: ask
 on:
   schedule:
-    - cron: '3-59/10 * * * *'
+    - cron: '7 */2 * * *'      # only a restart, in case the chain below ever breaks
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: ask
   cancel-in-progress: false
 jobs:
   ask:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,8 +21,10 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - name: ask (a red run means the server was CREATED; it is marked failed so GitHub emails the owner)
-        run: python ask.py 2> /dev/null
+        id: ask
+        run: python -u ask.py 2> /dev/null
         env:
+          LOOP_MINUTES: '330'
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
@@ -30,3 +33,8 @@ jobs:
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
           INSTANCE_NAME: ${{ secrets.INSTANCE_NAME }}
           NETWORK_NAME: ${{ secrets.NETWORK_NAME }}
+      - name: start the next run
+        if: steps.ask.outputs.again == 'true'
+        run: gh workflow run ask.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
